@@ -2033,7 +2033,7 @@
         }
 
         viewport.addEventListener("pointerdown", function (e) {
-          viewport.setPointerCapture(e.pointerId);
+          try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
           pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (pointers.size === 1) {
             lastX = e.clientX; lastY = e.clientY; dragMoved = 0; vx = 0; vy = 0;
@@ -2235,15 +2235,34 @@
           drawer.setAttribute("aria-hidden", "false");
           document.getElementById("drawerBack").focus({ preventScroll: true });
         }
-        function closeDrawer() {
+        var suppressClickUntil = 0;
+        function closeDrawer(fromSwipe) {
           hideDotmenu();
           hideDelAsk();
           hideAiPop();
           drawer.classList.remove("open");
           backdrop.classList.remove("open");
           drawer.setAttribute("aria-hidden", "true");
+          /* The finger-lift that ends a swipe (or the tap on
+             Back) must not fall through and tap the tile
+             underneath, which reopened the drawer at once. */
+          suppressClickUntil = Date.now() + 500;
         }
-        document.getElementById("drawerBack").addEventListener("click", closeDrawer);
+        document.addEventListener("click", function (e) {
+          if (Date.now() < suppressClickUntil && !drawer.contains(e.target)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+        var drawerBackBtn = document.getElementById("drawerBack");
+        drawerBackBtn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+        drawerBackBtn.addEventListener("touchstart", function (e) { e.stopPropagation(); }, { passive: true });
+        drawerBackBtn.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeDrawer(false);
+        });
+        backdrop.addEventListener("click", function () { closeDrawer(false); });
 
         /* Swipe right to go back — dragging from left to right
            anywhere inside the drawer also closes it, kept
@@ -2264,7 +2283,7 @@
           if (wasEngaged) {
             swSuppress = true;
             setTimeout(function () { swSuppress = false; }, 350);
-            if (shouldClose && dx > 80) closeDrawer();
+            if (shouldClose && dx > 60) closeDrawer(true);
           }
         }
         drawer.addEventListener("pointerdown", function (e) {
@@ -2318,9 +2337,10 @@
           drawer.style.transform = "translateX(" + tDx + "px)";
           if (e.cancelable) e.preventDefault();
         }, { passive: false });
-        drawer.addEventListener("touchend", function () {
+        drawer.addEventListener("touchend", function (e) {
+          if (tEng && e.cancelable) e.preventDefault();
           if (!tTrack && !tEng) return;
-          var should = tEng && tDx > 80;
+          var should = tEng && tDx > 60;
           var was = tEng;
           tTrack = false; tEng = false; tDx = 0;
           drawer.classList.remove("swiping");
@@ -2339,6 +2359,7 @@
 
         /* Public version: no three-dot menu in the drawer. */
         function hideDotmenu() {}
+        function hideDelAsk() {}
         var saveOverlay = document.getElementById("saveOverlay");
         var saveImg = document.getElementById("saveImg");
         var saveLink = document.getElementById("saveLink");
@@ -2635,8 +2656,10 @@
           refreshAiPop();
           document.getElementById("actionLabel").textContent = S.makeYours;
           document.getElementById("actionSub").textContent = S.makeYoursSub;
-          document.getElementById("delTitle").textContent = S.delTitle;
-          document.getElementById("delSub").textContent = S.delSub;
+          var delTitleEl = document.getElementById("delTitle");
+          if (delTitleEl) delTitleEl.textContent = S.delTitle;
+          var delSubEl = document.getElementById("delSub");
+          if (delSubEl) delSubEl.textContent = S.delSub;
           document.getElementById("saveHint").textContent = S.saveHint;
           saveLink.textContent = S.saveLink;
           burger.setAttribute("aria-label", S.menuLabel);
